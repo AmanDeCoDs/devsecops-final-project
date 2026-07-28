@@ -1,0 +1,63 @@
+name: CI Security Scan
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+jobs:
+  security-pipeline:
+    name: Core Security Evaluation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Script Dependencies
+        run: pip install requests
+
+      # GitLeaks Tool Integration
+      - name: Run GitLeaks
+        uses: gitleaks/gitleaks-action@v2
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: detect --report-path=gitleaks-report.json
+
+      # Semgrep Tool Integration
+      - name: Run Semgrep
+        uses: docker://semgrep/semgrep
+        continue-on-error: true
+        with:
+          args: semgrep scan --config "p/security-audit" --json -o semgrep-report.json
+
+      # Alert Processing Trigger
+      - name: Execute Discord Alert Script
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK }}
+        run: python notify_discord.py
+
+      # Enterprise Gatekeeper Failure Enforcer
+      - name: Check Scan Status and Enforce Failure
+        run: |
+          VULN_FOUND=0
+          if [ -f gitleaks-report.json ] && [ "$(jq '. | length' gitleaks-report.json)" -gt 0 ]; then
+            VULN_FOUND=1
+          fi
+          if [ -f semgrep-report.json ] && [ "$(jq '.results | length' semgrep-report.json)" -gt 0 ]; then
+            VULN_FOUND=1
+          fi
+          
+          if [ $VULN_FOUND -eq 1 ]; then
+            echo "Vulnerabilities detected! Blocking deployment sequence."
+            exit 1
+          fi
