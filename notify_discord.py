@@ -28,14 +28,16 @@ def analyze_and_build_telemetry():
                 leaks = json.load(f)
                 if leaks:
                     has_secrets = True
+                    leak_fields = []
+                    for leak in leaks[:3]:
+                        leak_fields.append({"name": "Vulnerable File", "value": f"`{leak.get('file', 'Unknown')}`", "inline": True})
+                        leak_fields.append({"name": "Rule Triggered", "value": leak.get("ruleID", "Generic Secret"), "inline": True})
+                    
                     embeds.append({
                         "title": "🔴 CRITICAL INCIDENT: Cleartext Secret Detected",
                         "description": f"**Severity:** High/Critical\n**Action Required:** Revoke key immediately and clean git history.\nFound {len(leaks)} exposed credential string(s).",
                         "color": 15158332, # Bright Red
-                        "fields": [
-                            {"name": "Vulnerable File", "value": f"`{leak.get('file', 'Unknown')}`", "inline": True},
-                            {"name": "Rule Triggered", "value": leak.get("ruleID", "Generic Secret"), "inline": True}
-                        for leak in leaks[:3]]
+                        "fields": leak_fields
                     })
         except Exception as e:
             print(f"GitLeaks parse failure: {e}")
@@ -51,7 +53,6 @@ def analyze_and_build_telemetry():
                 dependencies = []
                 
                 for r in results:
-                    # Differentiate between dependency bugs and code path vulnerabilities
                     path = r.get("path", "")
                     if "requirements.txt" in path or "package.json" in path:
                         dependencies.append(r)
@@ -82,7 +83,6 @@ def analyze_and_build_telemetry():
 
     # Orchestrate payloads based on matching threat scenarios
     if embeds:
-        # Determine the ultimate overarching alert banner header text
         if has_secrets:
             headline = "⚠️ **DevSecOps Gatekeeper: CRITICAL BUILD FAILURE**"
         elif has_code_flaws:
